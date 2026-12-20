@@ -1,0 +1,19 @@
+[package]
+name = "of_extract_rs"
+version = "0.1.0"
+edition = "2021"
+description = "Streaming Old Faithful Solana CARv1 extractor to Zstd-3 Parquet (swaps, funding, pool_creates)"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+zstd = "0.13"
+bs58 = "0.5"
+base64 = "0.22"
+arrow-array = "54"
+arrow-schema = "54"
+parquet = { version = "54", default-features = false, features = ["arrow", "zstd"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

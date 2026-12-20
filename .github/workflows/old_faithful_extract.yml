@@ -1,0 +1,84 @@
+name: Old Faithful Epoch Extract
+
+on:
+  workflow_dispatch:
+    inputs:
+      epochs:
+        description: "JSON array of Solana epoch numbers, e.g. [1104,1105]"
+        required: true
+        default: "[1118]"
+      min_funding_lamports:
+        description: "Minimum SystemProgram native SOL transfer (lamports)"
+        required: false
+        default: "10000000"
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        epoch: ${{ fromJSON(github.event.inputs.epochs) }}
+    steps:
+      - name: Preflight secrets & epoch input
+        env:
+          EPOCH: ${{ matrix.epoch }}
+          RCLONE_CONF_B64: ${{ secrets.RCLONE_CONF_B64 }}
+          RCLONE_GDRIVE_REMOTE_PATH: ${{ secrets.RCLONE_GDRIVE_REMOTE_PATH }}
+        run: |
+          set -euo pipefail
+          if [[ ! "${EPOCH}" =~ ^[0-9]+$ ]]; then
+            echo "ERROR: invalid epoch '${EPOCH}'" >&2
+            exit 1
+          fi
+          if [[ -z "${RCLONE_CONF_B64:-}" ]]; then
+            echo "ERROR: RCLONE_CONF_B64 secret is empty or unset" >&2
+            exit 1
+          fi
+          if [[ -z "${RCLONE_GDRIVE_REMOTE_PATH:-}" ]]; then
+            echo "ERROR: RCLONE_GDRIVE_REMOTE_PATH secret is empty or unset" >&2
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build of_extract_rs (release)
+        run: cargo build --release
+
+      - name: Install rclone
+        run: curl -fsSL https://rclone.org/install.sh | sudo bash
+
+      - name: Stream & extract epoch ${{ matrix.epoch }} to Zstd-12 Compact Lossless v2 Parquet
+        env:
+          EPOCH: ${{ matrix.epoch }}
+          MIN_FUNDING: ${{ github.event.inputs.min_funding_lamports }}
+        run: |
+          set -euo pipefail
+          mkdir -p "out_ep${EPOCH}"
+          ./stream_of_epoch.sh "${EPOCH}" "out_ep${EPOCH}" \
+            | ./target/release/of_extract_rs \
+                --epoch "${EPOCH}" \
+                --url - \
+                --out-dir "out_ep${EPOCH}" \
+                --min-funding-lamports "${MIN_FUNDING}"
+          ls -lh "out_ep${EPOCH}"
+
+      - name: Upload Parquet outputs to Google Drive via rclone
+        env:
+          EPOCH: ${{ matrix.epoch }}
+          RCLONE_CONF_B64: ${{ secrets.RCLONE_CONF_B64 }}
+          RCLONE_GDRIVE_REMOTE_PATH: ${{ secrets.RCLONE_GDRIVE_REMOTE_PATH }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.config/rclone"
+          printf '%s' "$RCLONE_CONF_B64" | base64 -d > "$HOME/.config/rclone/rclone.conf"
+          chmod 600 "$HOME/.config/rclone/rclone.conf"
+          trap 'rm -f "$HOME/.config/rclone/rclone.conf"' EXIT
+          rclone copy "out_ep${EPOCH}" \
+            "gdrive:${RCLONE_GDRIVE_REMOTE_PATH}/epoch_${EPOCH}/" \
+            --transfers 4 --stats 30s
