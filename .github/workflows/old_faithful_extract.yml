@@ -79,6 +79,32 @@ jobs:
           printf '%s' "$RCLONE_CONF_B64" | base64 -d > "$HOME/.config/rclone/rclone.conf"
           chmod 600 "$HOME/.config/rclone/rclone.conf"
           trap 'rm -f "$HOME/.config/rclone/rclone.conf"' EXIT
+          RCLONE_FLAGS=(
+            --drive-chunk-size 128M
+            --transfers 2
+            --tpslimit 2
+            --retries 15
+            --retries-sleep 30s
+            --low-level-retries 30
+            --stats 30s
+            --stats-one-line
+          )
+          # Phase 1: HOT tier + txs_sig first
           rclone copy "out_ep${EPOCH}" \
             "gdrive:${RCLONE_GDRIVE_REMOTE_PATH}/epoch_${EPOCH}/" \
-            --transfers 4 --stats 30s
+            --exclude "swaps_raw_*.parquet" \
+            "${RCLONE_FLAGS[@]}"
+          # Phase 2: large COLD swaps_raw with extra retry loop (128M chunks = 16x fewer API calls)
+          if ls "out_ep${EPOCH}"/swaps_raw_*.parquet >/dev/null 2>&1; then
+            for attempt in 1 2 3; do
+              if rclone copy "out_ep${EPOCH}" \
+                "gdrive:${RCLONE_GDRIVE_REMOTE_PATH}/epoch_${EPOCH}/" \
+                --include "swaps_raw_*.parquet" \
+                "${RCLONE_FLAGS[@]}" --transfers 1; then
+                break
+              fi
+              echo "[upload] swaps_raw retry ${attempt}/3 after 60s backoff..." >&2
+              sleep 60
+              if [ "$attempt" -eq 3 ]; then exit 1; fi
+            done
+          fi
