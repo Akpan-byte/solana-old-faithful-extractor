@@ -53,7 +53,7 @@ n_chunks=$(( (TOTAL + SUB_CHUNK - 1) / SUB_CHUNK ))
 echo "[wrapper] epoch=$EPOCH total_chunks=$n_chunks" >&2
 
 next_fetch=0
-declare -A PIDS
+declare -A PIDS=()
 
 launch_batch() {
   while [ "${#PIDS[@]}" -lt "$PARALLEL" ] && [ "$next_fetch" -lt "$n_chunks" ]; do
