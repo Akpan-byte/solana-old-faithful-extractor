@@ -143,6 +143,24 @@ pub const WSOL_MINT_BYTES: [u8; 32] = [
 ];
 pub const WSOL_MINT_STR: &str = "So11111111111111111111111111111111111111112";
 pub const TOKEN_2022_PROGRAM_STR: &str = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+pub const TOKEN_PROGRAM_BYTES: [u8; 32] = [
+    0x06, 0xdd, 0xf6, 0xe1, 0xd7, 0x65, 0xa1, 0x93, 0xd9, 0xcb, 0xe1, 0x46, 0xce, 0xeb, 0x79, 0xac,
+    0x1c, 0xb4, 0x85, 0xed, 0x5f, 0x5b, 0x37, 0x91, 0x3a, 0x8c, 0xf5, 0x85, 0x7e, 0xff, 0x00, 0xa9,
+];
+pub const TOKEN_2022_PROGRAM_BYTES: [u8; 32] = [
+    0x06, 0xdd, 0xf6, 0xe1, 0xee, 0x75, 0x8f, 0xde, 0x18, 0x42, 0x5d, 0xbc, 0xe4, 0x6c, 0xcd, 0xda,
+    0xb6, 0x1a, 0xfc, 0x4d, 0x83, 0xb9, 0x0d, 0x27, 0xfe, 0xbd, 0xf9, 0x28, 0xd8, 0xa1, 0x8b, 0xfc,
+];
+pub const USDC_MINT_BYTES: [u8; 32] = [
+    0xc6, 0xfa, 0x7a, 0xf3, 0xbe, 0xdb, 0xad, 0x3a, 0x3d, 0x65, 0xf3, 0x6a, 0xab, 0xc9, 0x74, 0x31,
+    0xb1, 0xbb, 0xe4, 0xc2, 0xd2, 0xf6, 0xe0, 0xe4, 0x7c, 0xa6, 0x02, 0x03, 0x45, 0x2f, 0x5d, 0x61,
+];
+pub const USDT_MINT_BYTES: [u8; 32] = [
+    0xce, 0x01, 0x0e, 0x60, 0xaf, 0xed, 0xb2, 0x27, 0x17, 0xbd, 0x63, 0x19, 0x2f, 0x54, 0x14, 0x5a,
+    0x3f, 0x96, 0x5a, 0x33, 0xbb, 0x82, 0xd2, 0xc7, 0x02, 0x9e, 0xb2, 0xce, 0x1e, 0x20, 0x82, 0x64,
+];
+pub const USDC_MINT_STR: &str = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+pub const USDT_MINT_STR: &str = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
 
 // Anchor swap instruction discriminators (sha256("global:<name>")[:8])
 const DISC_IX_BUY: [u8; 8] = [102, 6, 61, 18, 1, 218, 235, 234];
@@ -2768,4 +2786,139 @@ pub fn parse_logs_for_swaps(
             }
         }
     }
+}
+
+/// Decoded SPL Token / Token-2022 Transfer or TransferChecked edge (owner-to-owner).
+#[derive(Clone, Debug)]
+pub struct SplTransferRow {
+    pub ix_seq: u16,
+    pub mint_pk: [u8; 32],
+    pub from_pk: [u8; 32],
+    pub to_pk: [u8; 32],
+    pub amount: u64,
+    pub decimals: u8,
+    pub ix_kind: u8, // 0=spl_transfer, 1=spl_transfer_checked, 2=t22_transfer, 3=t22_transfer_checked
+    pub is_cpi: bool,
+    pub is_major: bool, // true if USDC/USDT/wSOL >= threshold
+}
+
+fn find_token_bal<'a>(
+    acct_idx: u32,
+    pre_bals: &'a [TokenBal<'a>],
+    post_bals: &'a [TokenBal<'a>],
+) -> Option<&'a TokenBal<'a>> {
+    post_bals
+        .iter()
+        .find(|b| b.account_index == acct_idx)
+        .or_else(|| pre_bals.iter().find(|b| b.account_index == acct_idx))
+}
+
+fn decode_b58_pk32(s: &str) -> Option<[u8; 32]> {
+    let mut out = [0u8; 32];
+    let n = bs58::decode(s).onto(&mut out).ok()?;
+    if n == 32 { Some(out) } else { None }
+}
+
+/// Extract SPL Token / Token-2022 Transfer (disc=3) or TransferChecked (disc=12).
+/// Resolves owner wallet pubkeys and mint from pre/post token balances when available.
+pub fn decode_spl_transfer(
+    is_t22: bool,
+    accs: &[u8],
+    data: &[u8],
+    all_keys: &[&[u8]],
+    pre_bals: &[TokenBal<'_>],
+    post_bals: &[TokenBal<'_>],
+    min_stable_raw: u64,
+    min_wsol_lamports: u64,
+    is_cpi: bool,
+) -> Option<SplTransferRow> {
+    if data.is_empty() {
+        return None;
+    }
+    let disc = data[0];
+    let (src_i, dst_i, mint_i_opt, amount, mut decimals, ix_kind) = match disc {
+        3 => {
+            if data.len() < 9 || accs.len() < 2 {
+                return None;
+            }
+            (
+                accs[0] as usize,
+                accs[1] as usize,
+                None,
+                rd_u64(data, 1),
+                0u8,
+                if is_t22 { 2u8 } else { 0u8 },
+            )
+        }
+        12 => {
+            if data.len() < 10 || accs.len() < 3 {
+                return None;
+            }
+            (
+                accs[0] as usize,
+                accs[2] as usize,
+                Some(accs[1] as usize),
+                rd_u64(data, 1),
+                data[9],
+                if is_t22 { 3u8 } else { 1u8 },
+            )
+        }
+        _ => return None,
+    };
+    if amount == 0 || src_i >= all_keys.len() || dst_i >= all_keys.len() {
+        return None;
+    }
+    let src_bal = find_token_bal(src_i as u32, pre_bals, post_bals);
+    let dst_bal = find_token_bal(dst_i as u32, pre_bals, post_bals);
+
+    let from_pk = src_bal
+        .filter(|b| !b.owner.is_empty())
+        .and_then(|b| decode_b58_pk32(b.owner))
+        .or_else(|| slice_to_32(all_keys[src_i]))?;
+    let to_pk = dst_bal
+        .filter(|b| !b.owner.is_empty())
+        .and_then(|b| decode_b58_pk32(b.owner))
+        .or_else(|| slice_to_32(all_keys[dst_i]))?;
+    if from_pk == to_pk {
+        return None;
+    }
+
+    let mint_pk = if let Some(mi) = mint_i_opt {
+        if mi >= all_keys.len() {
+            return None;
+        }
+        slice_to_32(all_keys[mi])?
+    } else if let Some(b) = src_bal.or(dst_bal) {
+        if !b.mint.is_empty() {
+            decode_b58_pk32(b.mint)?
+        } else {
+            return None;
+        }
+    } else {
+        return None;
+    };
+
+    if decimals == 0 {
+        if let Some(b) = src_bal.or(dst_bal) {
+            if b.has_decimals {
+                decimals = b.decimals;
+            }
+        }
+    }
+
+    let is_major = (mint_pk == USDC_MINT_BYTES && amount >= min_stable_raw)
+        || (mint_pk == USDT_MINT_BYTES && amount >= min_stable_raw)
+        || (mint_pk == WSOL_MINT_BYTES && amount >= min_wsol_lamports);
+
+    Some(SplTransferRow {
+        ix_seq: 0,
+        mint_pk,
+        from_pk,
+        to_pk,
+        amount,
+        decimals,
+        ix_kind,
+        is_cpi,
+        is_major,
+    })
 }

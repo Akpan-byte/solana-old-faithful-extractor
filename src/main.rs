@@ -4,7 +4,8 @@ mod writers;
 use clap::Parser;
 use decoders::{
     b58_to_32, collect_pool_hint, compute_router_flags, contains_subslice, decode_cbor,
-    decode_meteora_swap, decode_pool_create, decode_system_funding, ix_kind_id,
+    decode_meteora_swap, decode_pool_create, decode_spl_transfer, decode_system_funding, ix_kind_id,
+    SplTransferRow, TOKEN_2022_PROGRAM_BYTES, TOKEN_PROGRAM_BYTES,
     jito_tip_lamports, meteora_event_key, orientation_id, parse_logs_for_swaps, parse_meta_proto,
     parse_tx_wire, quick_scan_dex_mask, read_varint_buf, read_varint_stream, slice_to_32, b58,
     Dex, MeteoraEventKey, PoolHint, SwapCtx, SwapRow, ANCHOR_EVENT_IX_TAG, DISC_METEORA_SWAP,
@@ -18,7 +19,8 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use writers::{
-    AddrInterner, FundingOutRow, FundingWriter, PoolCreateOutRow, PoolCreatesWriter, SwapOutRow,
+    AddrInterner, FundingOutRow, FundingWriter, PoolCreateOutRow, PoolCreatesWriter, SplTransferOutRow,
+    SplTransferWriter, SwapOutRow,
     SwapsRawWriter, SwapsWriter, TxOutRow, TxsSigWriter, TxsWriter,
 };
 
@@ -51,6 +53,14 @@ struct Args {
     /// Minimum native SOL transfer in lamports for funding edges (default: 0.01 SOL)
     #[arg(long, default_value_t = 10_000_000)]
     min_funding_lamports: u64,
+
+    /// Minimum raw units for USDC/USDT SPL transfers (default: 1_000_000 = $1.00)
+    #[arg(long, default_value_t = 1_000_000)]
+    min_stable_raw: u64,
+
+    /// Emit all non-self SPL transfers across all mints even in non-swap/non-funding txs
+    #[arg(long, default_value_t = false)]
+    track_all_spl: bool,
 }
 
 enum InputSource {
@@ -171,6 +181,7 @@ fn main() -> io::Result<()> {
         .out_dir
         .join(format!("swaps_raw_ep{}.parquet", args.epoch));
     let funding_path = args.out_dir.join(format!("funding_ep{}.parquet", args.epoch));
+    let spl_path = args.out_dir.join(format!("spl_transfers_ep{}.parquet", args.epoch));
     let creates_path = args
         .out_dir
         .join(format!("pool_creates_ep{}.parquet", args.epoch));
@@ -181,6 +192,7 @@ fn main() -> io::Result<()> {
     let mut swaps_w = SwapsWriter::new(&swaps_path)?;
     let mut swaps_raw_w = SwapsRawWriter::new(&swaps_raw_path)?;
     let mut funding_w = FundingWriter::new(&funding_path)?;
+    let mut spl_w = SplTransferWriter::new(&spl_path)?;
     let mut creates_w = PoolCreatesWriter::new(&creates_path)?;
 
     let mut input = open_input(&url)?;
@@ -217,6 +229,7 @@ fn main() -> io::Result<()> {
     let mut meta_empty: u64 = 0;
     let mut swap_count: u64 = 0;
     let mut funding_count: u64 = 0;
+    let mut spl_count: u64 = 0;
     let mut create_count: u64 = 0;
     let mut swaps_tmp = Vec::with_capacity(16);
     let mut ray_v4_pools = Vec::with_capacity(4);
@@ -512,7 +525,8 @@ fn main() -> io::Result<()> {
                 used_hints: RefCell::new(vec![false; pool_hints.len()]),
             };
 
-            // Pass 2: Emit funding, pool creates, and Meteora DLMM emit_cpi! in execution order.
+            let mut pending_spl: Vec<SplTransferRow> = Vec::new();
+            // Pass 2: Emit funding, SPL transfers, pool creates, and Meteora DLMM emit_cpi! in execution order.
             for (i, ix) in tx.ixs.iter().enumerate() {
                 if ix.pid_idx < all_keys.len() {
                     let pid = all_keys[ix.pid_idx];
@@ -538,6 +552,41 @@ fn main() -> io::Result<()> {
                             })?;
                             tx_ix_seq = tx_ix_seq.saturating_add(1);
                             funding_count += 1;
+                        }
+                    } else if pid == TOKEN_PROGRAM_BYTES || pid == TOKEN_2022_PROGRAM_BYTES {
+                        if let Some(mut st) = decode_spl_transfer(
+                            pid == TOKEN_2022_PROGRAM_BYTES,
+                            ix.accs,
+                            ix.data,
+                            &all_keys,
+                            &meta.pre_token_bals,
+                            &meta.post_token_bals,
+                            args.min_stable_raw,
+                            args.min_funding_lamports,
+                            false,
+                        ) {
+                            st.ix_seq = tx_ix_seq;
+                            tx_ix_seq = tx_ix_seq.saturating_add(1);
+                            if st.is_major || args.track_all_spl {
+                                let tx_id = ensure_tx_id(&mut cur_tx_id, &mut next_tx_id)?;
+                                let mint_id = addrs.intern(st.mint_pk)?;
+                                let from_id = addrs.intern(st.from_pk)?;
+                                let to_id = addrs.intern(st.to_pk)?;
+                                spl_w.push(SplTransferOutRow {
+                                    tx_id,
+                                    ix_seq: st.ix_seq,
+                                    mint_id,
+                                    from_id,
+                                    to_id,
+                                    amount: st.amount,
+                                    decimals: st.decimals,
+                                    ix_kind: st.ix_kind,
+                                    is_cpi: st.is_cpi,
+                                })?;
+                                spl_count += 1;
+                            } else {
+                                pending_spl.push(st);
+                            }
                         }
                     } else if let Some(dex) = Dex::from_bytes(pid) {
                         if let Some(pc) =
@@ -585,6 +634,41 @@ fn main() -> io::Result<()> {
                                 })?;
                                 tx_ix_seq = tx_ix_seq.saturating_add(1);
                                 funding_count += 1;
+                            }
+                        } else if pid == TOKEN_PROGRAM_BYTES || pid == TOKEN_2022_PROGRAM_BYTES {
+                            if let Some(mut st) = decode_spl_transfer(
+                                pid == TOKEN_2022_PROGRAM_BYTES,
+                                in_ix.accs,
+                                in_ix.data,
+                                &all_keys,
+                                &meta.pre_token_bals,
+                                &meta.post_token_bals,
+                                args.min_stable_raw,
+                                args.min_funding_lamports,
+                                true,
+                            ) {
+                                st.ix_seq = tx_ix_seq;
+                                tx_ix_seq = tx_ix_seq.saturating_add(1);
+                                if st.is_major || args.track_all_spl {
+                                    let tx_id = ensure_tx_id(&mut cur_tx_id, &mut next_tx_id)?;
+                                    let mint_id = addrs.intern(st.mint_pk)?;
+                                    let from_id = addrs.intern(st.from_pk)?;
+                                    let to_id = addrs.intern(st.to_pk)?;
+                                    spl_w.push(SplTransferOutRow {
+                                        tx_id,
+                                        ix_seq: st.ix_seq,
+                                        mint_id,
+                                        from_id,
+                                        to_id,
+                                        amount: st.amount,
+                                        decimals: st.decimals,
+                                        ix_kind: st.ix_kind,
+                                        is_cpi: st.is_cpi,
+                                    })?;
+                                    spl_count += 1;
+                                } else {
+                                    pending_spl.push(st);
+                                }
                             }
                         } else if let Some(dex) = Dex::from_bytes(pid) {
                             if dex == Dex::MeteoraDlmm
@@ -659,6 +743,41 @@ fn main() -> io::Result<()> {
                             tx_ix_seq = tx_ix_seq.saturating_add(1);
                             funding_count += 1;
                         }
+                    } else if pid == TOKEN_PROGRAM_BYTES || pid == TOKEN_2022_PROGRAM_BYTES {
+                        if let Some(mut st) = decode_spl_transfer(
+                            pid == TOKEN_2022_PROGRAM_BYTES,
+                            in_ix.accs,
+                            in_ix.data,
+                            &all_keys,
+                            &meta.pre_token_bals,
+                            &meta.post_token_bals,
+                            args.min_stable_raw,
+                            args.min_funding_lamports,
+                            true,
+                        ) {
+                            st.ix_seq = tx_ix_seq;
+                            tx_ix_seq = tx_ix_seq.saturating_add(1);
+                            if st.is_major || args.track_all_spl {
+                                let tx_id = ensure_tx_id(&mut cur_tx_id, &mut next_tx_id)?;
+                                let mint_id = addrs.intern(st.mint_pk)?;
+                                let from_id = addrs.intern(st.from_pk)?;
+                                let to_id = addrs.intern(st.to_pk)?;
+                                spl_w.push(SplTransferOutRow {
+                                    tx_id,
+                                    ix_seq: st.ix_seq,
+                                    mint_id,
+                                    from_id,
+                                    to_id,
+                                    amount: st.amount,
+                                    decimals: st.decimals,
+                                    ix_kind: st.ix_kind,
+                                    is_cpi: st.is_cpi,
+                                })?;
+                                spl_count += 1;
+                            } else {
+                                pending_spl.push(st);
+                            }
+                        }
                     } else if let Some(dex) = Dex::from_bytes(pid) {
                         if dex == Dex::MeteoraDlmm
                             && tx_ok
@@ -725,7 +844,26 @@ fn main() -> io::Result<()> {
                 }
             }
 
-            // Emit exactly one `txs` row iff this tx emitted at least one swap/funding/create row.
+            if let Some(tx_id) = cur_tx_id {
+                for st in pending_spl.drain(..) {
+                    let mint_id = addrs.intern(st.mint_pk)?;
+                    let from_id = addrs.intern(st.from_pk)?;
+                    let to_id = addrs.intern(st.to_pk)?;
+                    spl_w.push(SplTransferOutRow {
+                        tx_id,
+                        ix_seq: st.ix_seq,
+                        mint_id,
+                        from_id,
+                        to_id,
+                        amount: st.amount,
+                        decimals: st.decimals,
+                        ix_kind: st.ix_kind,
+                        is_cpi: st.is_cpi,
+                    })?;
+                    spl_count += 1;
+                }
+            }
+            // Emit exactly one `txs` row iff this tx emitted at least one swap/funding/create/spl row.
             if let Some(tx_id) = cur_tx_id {
                 let mut sig = [0u8; 64];
                 if tx.sig0.len() == 64 {
@@ -771,7 +909,7 @@ fn main() -> io::Result<()> {
             let dt = t0.elapsed().as_secs_f64().max(0.001);
             let mb = bytes_read as f64 / (1024.0 * 1024.0);
             eprintln!(
-                "[prog] bytes={:.1}MB ({:.1}MB/s) slots={} dup_slots={} txs={} emitted_txs={} addrs={} v1={} swaps={} funding={} creates={} parse_err={} zstd_fail={}",
+                "[prog] bytes={:.1}MB ({:.1}MB/s) slots={} dup_slots={} txs={} emitted_txs={} addrs={} v1={} swaps={} funding={} spl={} creates={} parse_err={} zstd_fail={}",
                 mb,
                 mb / dt,
                 slots_seen.len(),
@@ -782,6 +920,7 @@ fn main() -> io::Result<()> {
                 v1_tx,
                 swap_count,
                 funding_count,
+                spl_count,
                 create_count,
                 parse_err,
                 meta_zstd_fail
@@ -798,6 +937,7 @@ fn main() -> io::Result<()> {
     let (swaps_written, per_dex) = swaps_w.close()?;
     let swaps_raw_written = swaps_raw_w.close()?;
     let funding_written = funding_w.close()?;
+    let spl_written = spl_w.close()?;
     let creates_written = creates_w.close()?;
 
     let elapsed = t0.elapsed().as_secs_f64().max(0.001);
@@ -808,8 +948,9 @@ fn main() -> io::Result<()> {
     let swaps_bytes = fs::metadata(&swaps_path)?.len();
     let swaps_raw_bytes = fs::metadata(&swaps_raw_path)?.len();
     let funding_bytes = fs::metadata(&funding_path)?.len();
+    let spl_bytes = fs::metadata(&spl_path)?.len();
     let creates_bytes = fs::metadata(&creates_path)?.len();
-    let total_hot = addrs_bytes + txs_bytes + swaps_bytes + funding_bytes + creates_bytes;
+    let total_hot = addrs_bytes + txs_bytes + swaps_bytes + funding_bytes + spl_bytes + creates_bytes;
     let total_cold = txs_sig_bytes + swaps_raw_bytes;
     let total_lossless = total_hot + total_cold;
     let scale_383gb = (383.0 * 1024.0 * 1024.0 * 1024.0) / (bytes_read.max(1) as f64);
@@ -864,6 +1005,12 @@ fn main() -> io::Result<()> {
         swaps_raw_written,
         mib(swaps_raw_bytes),
         gib_proj(swaps_raw_bytes)
+    );
+    println!(
+        "  spl_xfer     rows={:<10} size={:8.3} MiB  proj_383G={:6.2} GiB",
+        spl_written,
+        mib(spl_bytes),
+        gib_proj(spl_bytes)
     );
     println!(
         "  funding      rows={:<10} size={:8.3} MiB  proj_383G={:6.2} GiB",
