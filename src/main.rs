@@ -4,7 +4,7 @@ mod writers;
 use clap::Parser;
 use decoders::{
     b58_to_32, collect_pool_hint, compute_router_flags, contains_subslice, decode_cbor,
-    decode_meteora_swap, decode_pool_create, decode_spl_transfer, decode_system_funding, ix_kind_id,
+    decode_meteora_swap, decode_pool_create, decode_spl_lp_event, decode_spl_transfer, decode_system_funding, ix_kind_id,
     SplTransferRow, TOKEN_2022_PROGRAM_BYTES, TOKEN_PROGRAM_BYTES,
     jito_tip_lamports, meteora_event_key, orientation_id, parse_logs_for_swaps, parse_meta_proto,
     parse_tx_wire, quick_scan_dex_mask, read_varint_buf, read_varint_stream, slice_to_32, b58,
@@ -19,7 +19,9 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use writers::{
-    AddrInterner, FundingOutRow, FundingWriter, PoolCreateOutRow, PoolCreatesWriter, SplTransferOutRow,
+    AddrInterner, FundingOutRow, FundingWriter, PoolCreateOutRow, PoolCreatesWriter, LpEventOutRow,
+    LpEventWriter,
+    SplTransferOutRow,
     SplTransferWriter, SwapOutRow,
     SwapsRawWriter, SwapsWriter, TxOutRow, TxsSigWriter, TxsWriter,
 };
@@ -182,6 +184,7 @@ fn main() -> io::Result<()> {
         .join(format!("swaps_raw_ep{}.parquet", args.epoch));
     let funding_path = args.out_dir.join(format!("funding_ep{}.parquet", args.epoch));
     let spl_path = args.out_dir.join(format!("spl_transfers_ep{}.parquet", args.epoch));
+    let lp_path = args.out_dir.join(format!("lp_events_ep{}.parquet", args.epoch));
     let creates_path = args
         .out_dir
         .join(format!("pool_creates_ep{}.parquet", args.epoch));
@@ -193,6 +196,8 @@ fn main() -> io::Result<()> {
     let mut swaps_raw_w = SwapsRawWriter::new(&swaps_raw_path)?;
     let mut funding_w = FundingWriter::new(&funding_path)?;
     let mut spl_w = SplTransferWriter::new(&spl_path)?;
+    let mut lp_w = LpEventWriter::new(&lp_path)?;
+    let mut lp_count: u64 = 0;
     let mut creates_w = PoolCreatesWriter::new(&creates_path)?;
 
     let mut input = open_input(&url)?;
@@ -587,6 +592,31 @@ fn main() -> io::Result<()> {
                             } else {
                                 pending_spl.push(st);
                             }
+                        } else if let Some(lp) = decode_spl_lp_event(
+                            pid == TOKEN_2022_PROGRAM_BYTES,
+                            ix.accs,
+                            ix.data,
+                            &all_keys,
+                            &meta.pre_token_bals,
+                            &meta.post_token_bals,
+                            false,
+                        ) {
+                            let tx_id = ensure_tx_id(&mut cur_tx_id, &mut next_tx_id)?;
+                            let mint_id = addrs.intern(lp.mint_pk)?;
+                            let owner_id = addrs.intern(lp.owner_pk)?;
+                            lp_w.push(LpEventOutRow {
+                                tx_id,
+                                ix_seq: tx_ix_seq,
+                                mint_id,
+                                owner_id,
+                                amount: lp.amount,
+                                decimals: lp.decimals,
+                                ix_kind: lp.ix_kind,
+                                is_burn: lp.is_burn,
+                                is_cpi: lp.is_cpi,
+                            })?;
+                            tx_ix_seq = tx_ix_seq.saturating_add(1);
+                            lp_count += 1;
                         }
                     } else if let Some(dex) = Dex::from_bytes(pid) {
                         if let Some(pc) =
@@ -669,6 +699,31 @@ fn main() -> io::Result<()> {
                                 } else {
                                     pending_spl.push(st);
                                 }
+                            } else if let Some(lp) = decode_spl_lp_event(
+                                pid == TOKEN_2022_PROGRAM_BYTES,
+                                in_ix.accs,
+                                in_ix.data,
+                                &all_keys,
+                                &meta.pre_token_bals,
+                                &meta.post_token_bals,
+                                true,
+                            ) {
+                                let tx_id = ensure_tx_id(&mut cur_tx_id, &mut next_tx_id)?;
+                                let mint_id = addrs.intern(lp.mint_pk)?;
+                                let owner_id = addrs.intern(lp.owner_pk)?;
+                                lp_w.push(LpEventOutRow {
+                                    tx_id,
+                                    ix_seq: tx_ix_seq,
+                                    mint_id,
+                                    owner_id,
+                                    amount: lp.amount,
+                                    decimals: lp.decimals,
+                                    ix_kind: lp.ix_kind,
+                                    is_burn: lp.is_burn,
+                                    is_cpi: lp.is_cpi,
+                                })?;
+                                tx_ix_seq = tx_ix_seq.saturating_add(1);
+                                lp_count += 1;
                             }
                         } else if let Some(dex) = Dex::from_bytes(pid) {
                             if dex == Dex::MeteoraDlmm
@@ -777,6 +832,31 @@ fn main() -> io::Result<()> {
                             } else {
                                 pending_spl.push(st);
                             }
+                        } else if let Some(lp) = decode_spl_lp_event(
+                            pid == TOKEN_2022_PROGRAM_BYTES,
+                            in_ix.accs,
+                            in_ix.data,
+                            &all_keys,
+                            &meta.pre_token_bals,
+                            &meta.post_token_bals,
+                            true,
+                        ) {
+                            let tx_id = ensure_tx_id(&mut cur_tx_id, &mut next_tx_id)?;
+                            let mint_id = addrs.intern(lp.mint_pk)?;
+                            let owner_id = addrs.intern(lp.owner_pk)?;
+                            lp_w.push(LpEventOutRow {
+                                tx_id,
+                                ix_seq: tx_ix_seq,
+                                mint_id,
+                                owner_id,
+                                amount: lp.amount,
+                                decimals: lp.decimals,
+                                ix_kind: lp.ix_kind,
+                                is_burn: lp.is_burn,
+                                is_cpi: lp.is_cpi,
+                            })?;
+                            tx_ix_seq = tx_ix_seq.saturating_add(1);
+                            lp_count += 1;
                         }
                     } else if let Some(dex) = Dex::from_bytes(pid) {
                         if dex == Dex::MeteoraDlmm
@@ -938,6 +1018,8 @@ fn main() -> io::Result<()> {
     let swaps_raw_written = swaps_raw_w.close()?;
     let funding_written = funding_w.close()?;
     let spl_written = spl_w.close()?;
+    let lp_written = lp_w.close()?;
+    eprintln!("[lp_events] rows_written={} counted={}", lp_written, lp_count);
     let creates_written = creates_w.close()?;
 
     let elapsed = t0.elapsed().as_secs_f64().max(0.001);

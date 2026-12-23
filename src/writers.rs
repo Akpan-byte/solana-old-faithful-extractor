@@ -821,3 +821,100 @@ impl SplTransferWriter {
         Ok(self.rows_written)
     }
 }
+
+// ---------------------------------------------------------------------------
+// 8. LpEventWriter (`lp_events_ep<N>.parquet`)
+// ---------------------------------------------------------------------------
+
+pub struct LpEventOutRow {
+    pub tx_id: u32,
+    pub ix_seq: u16,
+    pub mint_id: u32,
+    pub owner_id: u32,
+    pub amount: u64,
+    pub decimals: u8,
+    pub ix_kind: u8,
+    pub is_burn: bool,
+    pub is_cpi: bool,
+}
+
+pub struct LpEventWriter {
+    schema: Arc<Schema>,
+    writer: ArrowWriter<File>,
+    tmp_path: PathBuf,
+    final_path: PathBuf,
+    buf: Vec<LpEventOutRow>,
+    pub rows_written: u64,
+}
+
+impl LpEventWriter {
+    pub fn new(path: &Path) -> io::Result<Self> {
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("tx_id", DataType::UInt32, false),
+            Field::new("ix_seq", DataType::UInt16, false),
+            Field::new("mint_id", DataType::UInt32, false),
+            Field::new("owner_id", DataType::UInt32, false),
+            Field::new("amount", DataType::UInt64, false),
+            Field::new("decimals", DataType::UInt8, false),
+            Field::new("ix_kind", DataType::UInt8, false),
+            Field::new("is_burn", DataType::Boolean, false),
+            Field::new("is_cpi", DataType::Boolean, false),
+        ]));
+        let tmp_path = tmp_parquet_path(path);
+        let file = File::create(&tmp_path)?;
+        let writer = ArrowWriter::try_new(file, schema.clone(), Some(zstd12_props()))
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+        Ok(Self {
+            schema,
+            writer,
+            tmp_path,
+            final_path: path.to_path_buf(),
+            buf: Vec::with_capacity(BATCH_SIZE),
+            rows_written: 0,
+        })
+    }
+
+    pub fn push(&mut self, row: LpEventOutRow) -> io::Result<()> {
+        self.buf.push(row);
+        if self.buf.len() >= BATCH_SIZE {
+            self.flush()?;
+        }
+        Ok(())
+    }
+
+    pub fn flush(&mut self) -> io::Result<()> {
+        if self.buf.is_empty() {
+            return Ok(());
+        }
+        let mut rows = std::mem::take(&mut self.buf);
+        let n = rows.len();
+        rows.sort_unstable_by_key(|r| (r.mint_id, r.tx_id, r.ix_seq));
+        let cols: Vec<ArrayRef> = vec![
+            Arc::new(UInt32Array::from_iter_values(rows.iter().map(|r| r.tx_id))),
+            Arc::new(UInt16Array::from_iter_values(rows.iter().map(|r| r.ix_seq))),
+            Arc::new(UInt32Array::from_iter_values(rows.iter().map(|r| r.mint_id))),
+            Arc::new(UInt32Array::from_iter_values(rows.iter().map(|r| r.owner_id))),
+            Arc::new(UInt64Array::from_iter_values(rows.iter().map(|r| r.amount))),
+            Arc::new(UInt8Array::from_iter_values(rows.iter().map(|r| r.decimals))),
+            Arc::new(UInt8Array::from_iter_values(rows.iter().map(|r| r.ix_kind))),
+            Arc::new(BooleanArray::from_iter(rows.iter().map(|r| Some(r.is_burn)))),
+            Arc::new(BooleanArray::from_iter(rows.iter().map(|r| Some(r.is_cpi)))),
+        ];
+        let batch = RecordBatch::try_new(self.schema.clone(), cols)
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+        self.writer
+            .write(&batch)
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+        self.rows_written += n as u64;
+        Ok(())
+    }
+
+    pub fn close(mut self) -> io::Result<u64> {
+        self.flush()?;
+        self.writer
+            .close()
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+        fs::rename(&self.tmp_path, &self.final_path)?;
+        Ok(self.rows_written)
+    }
+}

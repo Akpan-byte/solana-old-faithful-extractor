@@ -2922,3 +2922,81 @@ pub fn decode_spl_transfer(
         is_major,
     })
 }
+
+/// Decoded SPL Token / Token-2022 MintTo (7), Burn (8), MintToChecked (14), BurnChecked (15).
+/// Captures historical LP token mint/burn events across Raydium, Meteora, PumpSwap, Orca, etc.
+#[derive(Clone, Debug)]
+pub struct LpEventRow {
+    pub ix_seq: u16,
+    pub mint_pk: [u8; 32],
+    pub owner_pk: [u8; 32],
+    pub amount: u64,
+    pub decimals: u8,
+    pub ix_kind: u8, // 0=spl_mint, 1=spl_burn, 2=spl_mint_chk, 3=spl_burn_chk, 4=t22_mint, 5=t22_burn, 6=t22_mint_chk, 7=t22_burn_chk
+    pub is_burn: bool,
+    pub is_cpi: bool,
+}
+
+pub fn decode_spl_lp_event(
+    is_t22: bool,
+    accs: &[u8],
+    data: &[u8],
+    all_keys: &[&[u8]],
+    pre_bals: &[TokenBal<'_>],
+    post_bals: &[TokenBal<'_>],
+    is_cpi: bool,
+) -> Option<LpEventRow> {
+    if data.is_empty() {
+        return None;
+    }
+    let disc = data[0];
+    let (mint_i, acct_i, auth_i, amount, mut decimals, base_kind, is_burn) = match disc {
+        // MintTo: [mint, dest_acct, mint_authority], data: [7, amount:u64]
+        7 => {
+            if data.len() < 9 || accs.len() < 3 { return None; }
+            (accs[0] as usize, accs[1] as usize, accs[2] as usize, rd_u64(data, 1), 0u8, 0u8, false)
+        }
+        // Burn: [source_acct, mint, owner/authority], data: [8, amount:u64]
+        8 => {
+            if data.len() < 9 || accs.len() < 3 { return None; }
+            (accs[1] as usize, accs[0] as usize, accs[2] as usize, rd_u64(data, 1), 0u8, 1u8, true)
+        }
+        // MintToChecked: [mint, dest_acct, mint_authority], data: [14, amount:u64, decimals:u8]
+        14 => {
+            if data.len() < 10 || accs.len() < 3 { return None; }
+            (accs[0] as usize, accs[1] as usize, accs[2] as usize, rd_u64(data, 1), data[9], 2u8, false)
+        }
+        // BurnChecked: [source_acct, mint, owner/authority], data: [15, amount:u64, decimals:u8]
+        15 => {
+            if data.len() < 10 || accs.len() < 3 { return None; }
+            (accs[1] as usize, accs[0] as usize, accs[2] as usize, rd_u64(data, 1), data[9], 3u8, true)
+        }
+        _ => return None,
+    };
+    if amount == 0 || mint_i >= all_keys.len() || auth_i >= all_keys.len() {
+        return None;
+    }
+    let mint_pk = slice_to_32(all_keys[mint_i])?;
+    let bal = find_token_bal(acct_i as u32, pre_bals, post_bals);
+    let owner_pk = bal
+        .filter(|b| !b.owner.is_empty())
+        .and_then(|b| decode_b58_pk32(b.owner))
+        .or_else(|| slice_to_32(all_keys[auth_i]))?;
+    if decimals == 0 {
+        if let Some(b) = bal {
+            if b.has_decimals {
+                decimals = b.decimals;
+            }
+        }
+    }
+    Some(LpEventRow {
+        ix_seq: 0,
+        mint_pk,
+        owner_pk,
+        amount,
+        decimals,
+        ix_kind: base_kind + if is_t22 { 4 } else { 0 },
+        is_burn,
+        is_cpi,
+    })
+}
