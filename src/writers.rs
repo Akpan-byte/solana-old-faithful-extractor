@@ -26,7 +26,7 @@ pub const BATCH_SIZE: usize = 256 * 1024;
 
 fn zstd12_props() -> WriterProperties {
     WriterProperties::builder()
-        .set_compression(Compression::ZSTD(ZstdLevel::try_new(12).unwrap()))
+        .set_compression(Compression::ZSTD(ZstdLevel::try_new(3).unwrap()))
         .set_max_row_group_size(BATCH_SIZE)
         .set_dictionary_enabled(true)
         .build()
