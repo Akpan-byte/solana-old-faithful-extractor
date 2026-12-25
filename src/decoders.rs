@@ -137,6 +137,18 @@ pub const PUMPFUN: [u8; 32] = [
     0x01, 0x56, 0xe0, 0xf6, 0x93, 0x66, 0x5a, 0xcf, 0x44, 0xdb, 0x15, 0x68, 0xbf, 0x17, 0x5b, 0xaa,
     0x51, 0x89, 0xcb, 0x97, 0xf5, 0xd2, 0xff, 0x3b, 0x65, 0x5d, 0x2b, 0xb6, 0xfd, 0x6d, 0x18, 0xb0,
 ];
+// Raydium LaunchLab / Bonk.fun (LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj)
+pub const RAYDIUM_LAUNCHLAB: [u8; 32] = [
+    0x05, 0x04, 0x3b, 0x95, 0x4d, 0xca, 0x26, 0xe1, 0xef, 0x91, 0xb5, 0x2c, 0x4f, 0x8f, 0x89, 0xaf,
+    0x8a, 0x6f, 0x5a, 0xc8, 0xc6, 0x21, 0x56, 0xf1, 0x71, 0xcf, 0x0f, 0x21, 0xac, 0x51, 0xc9, 0x22,
+];
+const DISC_LL_INITIALIZE: [u8; 8] = [0xaf, 0xaf, 0x6d, 0x1f, 0x0d, 0x98, 0x9b, 0xed];
+const DISC_LL_INITIALIZE_V2: [u8; 8] = [0x43, 0x99, 0xaf, 0x27, 0xda, 0x10, 0x26, 0x20];
+const DISC_LL_INITIALIZE_T22: [u8; 8] = [0x25, 0xbe, 0x7e, 0xde, 0x2c, 0x9a, 0xab, 0x11];
+const DISC_LL_BUY_EXACT_IN: [u8; 8] = [0xfa, 0xea, 0x0d, 0x7b, 0xd5, 0x9c, 0x13, 0xec];
+const DISC_LL_BUY_EXACT_OUT: [u8; 8] = [0x18, 0xd3, 0x74, 0x28, 0x69, 0x03, 0x99, 0x38];
+const DISC_LL_SELL_EXACT_IN: [u8; 8] = [0x95, 0x27, 0xde, 0x9b, 0xd3, 0x7c, 0x98, 0x1a];
+const DISC_LL_SELL_EXACT_OUT: [u8; 8] = [0x5f, 0xc8, 0x47, 0x22, 0x08, 0x09, 0x0b, 0xa6];
 pub const WSOL_MINT_BYTES: [u8; 32] = [
     0x06, 0x9b, 0x88, 0x57, 0xfe, 0xab, 0x81, 0x84, 0xfb, 0x68, 0x7f, 0x63, 0x46, 0x18, 0xc0, 0x35,
     0xda, 0xc4, 0x39, 0xdc, 0x1a, 0xeb, 0x3b, 0x55, 0x98, 0xa0, 0xf0, 0x00, 0x00, 0x00, 0x00, 0x01,
@@ -162,10 +174,29 @@ pub const USDT_MINT_BYTES: [u8; 32] = [
 pub const USDC_MINT_STR: &str = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 pub const USDT_MINT_STR: &str = "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB";
 
+
 // Anchor swap instruction discriminators (sha256("global:<name>")[:8])
 const DISC_IX_BUY: [u8; 8] = [102, 6, 61, 18, 1, 218, 235, 234];
 const DISC_IX_SELL: [u8; 8] = [51, 230, 133, 164, 1, 127, 131, 173];
 const DISC_IX_BUY_EXACT_QUOTE_IN: [u8; 8] = [198, 46, 21, 82, 180, 217, 232, 112];
+// PumpSwap Oct 2026 v2 & Pump.fun v3 / exact-sol discriminators (sha256("global:<name>")[:8])
+const DISC_IX_BUY_V2: [u8; 8] = [0xb8, 0x17, 0xee, 0x61, 0x67, 0xc5, 0xd3, 0x3d];
+const DISC_IX_SELL_V2: [u8; 8] = [0x5d, 0xf6, 0x82, 0x3c, 0xe7, 0xe9, 0x40, 0xb2];
+const DISC_IX_BUY_EXACT_QUOTE_IN_V2: [u8; 8] = [0xc2, 0xab, 0x1c, 0x46, 0x68, 0x4d, 0x5b, 0x2f];
+#[allow(dead_code)]
+const DISC_IX_MULTI_HOP_SWAP: [u8; 8] = [0x2b, 0x64, 0x49, 0x13, 0xe9, 0xf6, 0x6f, 0x94];
+#[allow(dead_code)]
+const DISC_IX_BUY_V3: [u8; 8] = [0x07, 0x05, 0x1d, 0xc4, 0xf5, 0x17, 0x65, 0x50];
+#[allow(dead_code)]
+const DISC_IX_SELL_V3: [u8; 8] = [0x1c, 0x92, 0xde, 0x77, 0x26, 0xc4, 0x69, 0xd5];
+#[allow(dead_code)]
+const DISC_IX_BUY_EXACT_QUOTE_IN_V3: [u8; 8] = [0xe1, 0xf7, 0x50, 0x1e, 0xd5, 0xb3, 0x84, 0x88];
+#[allow(dead_code)]
+const DISC_IX_BUY_EXACT_SOL_IN: [u8; 8] = [0x38, 0xfc, 0x74, 0x08, 0x9e, 0xdf, 0xcd, 0x5f];
+#[allow(dead_code)]
+const DISC_MIGRATE: [u8; 8] = [0x9b, 0xea, 0xe7, 0x92, 0xec, 0x9e, 0xa2, 0x1e];
+#[allow(dead_code)]
+const DISC_MIGRATE_V2: [u8; 8] = [0xbb, 0xcb, 0x12, 0x1f, 0xce, 0xed, 0xfe, 0x29];
 const DISC_IX_SWAP: [u8; 8] = [248, 198, 158, 145, 225, 117, 135, 200];
 const DISC_IX_SWAP_V2: [u8; 8] = [43, 4, 237, 11, 26, 201, 30, 98];
 const DISC_IX_SWAP2: [u8; 8] = [65, 75, 63, 76, 235, 91, 91, 136];
@@ -208,10 +239,11 @@ pub enum Dex {
     MeteoraDlmm,
     PumpSwap,
     PumpFun,
+    RaydiumLaunchLab,
 }
 
 impl Dex {
-    pub const ALL: [Dex; 7] = [
+    pub const ALL: [Dex; 8] = [
         Dex::MeteoraDlmm,
         Dex::OrcaWhirlpool,
         Dex::PumpFun,
@@ -219,6 +251,7 @@ impl Dex {
         Dex::RaydiumClmm,
         Dex::RaydiumCpmm,
         Dex::RaydiumV4,
+        Dex::RaydiumLaunchLab,
     ];
 
     pub fn id(self) -> u8 {
@@ -230,6 +263,7 @@ impl Dex {
             Dex::MeteoraDlmm => 4,
             Dex::PumpSwap => 5,
             Dex::PumpFun => 6,
+            Dex::RaydiumLaunchLab => 7,
         }
     }
 
@@ -242,6 +276,7 @@ impl Dex {
             Dex::MeteoraDlmm => "meteora_dlmm",
             Dex::PumpSwap => "pumpswap",
             Dex::PumpFun => "pumpfun",
+            Dex::RaydiumLaunchLab => "raydium_launchlab",
         }
     }
 
@@ -263,6 +298,8 @@ impl Dex {
             Some(Dex::PumpSwap)
         } else if pk == PUMPFUN {
             Some(Dex::PumpFun)
+        } else if pk == RAYDIUM_LAUNCHLAB {
+            Some(Dex::RaydiumLaunchLab)
         } else {
             None
         }
@@ -277,6 +314,7 @@ impl Dex {
             "LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo" => Some(Dex::MeteoraDlmm),
             "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA" => Some(Dex::PumpSwap),
             "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P" => Some(Dex::PumpFun),
+            "LanMV9sAd7wArD4vJFi2qDdfnVhFxYSUg6eADduJ3uj" => Some(Dex::RaydiumLaunchLab),
             _ => None,
         }
     }
@@ -290,6 +328,7 @@ impl Dex {
             Dex::MeteoraDlmm => 1 << 4,
             Dex::PumpSwap => 1 << 5,
             Dex::PumpFun => 1 << 6,
+            Dex::RaydiumLaunchLab => 1 << 7,
         }
     }
 }
@@ -345,7 +384,7 @@ pub fn ix_kind_id(s: &str) -> u8 {
     }
 }
 
-/// Fast byte-substring search for any of the 7 DEX pubkeys or SystemProgram.
+/// Fast byte-substring search for any of the 8 DEX pubkeys or SystemProgram.
 #[inline]
 pub fn contains_subslice(hay: &[u8], needle: &[u8; 32]) -> bool {
     if hay.len() < 32 {
@@ -390,6 +429,9 @@ pub fn quick_scan_dex_mask(hay: &[u8]) -> u8 {
     }
     if contains_subslice(hay, &RAYDIUM_CPMM) {
         mask |= Dex::RaydiumCpmm.bit();
+    }
+    if contains_subslice(hay, &RAYDIUM_LAUNCHLAB) {
+        mask |= Dex::RaydiumLaunchLab.bit();
     }
     mask
 }
@@ -1271,7 +1313,13 @@ pub fn collect_pool_hint(
                 return None;
             }
             let d = &data[..8];
-            if d == DISC_IX_BUY || d == DISC_IX_SELL || d == DISC_IX_BUY_EXACT_QUOTE_IN {
+            if d == DISC_IX_BUY
+                || d == DISC_IX_SELL
+                || d == DISC_IX_BUY_EXACT_QUOTE_IN
+                || d == DISC_IX_BUY_V2
+                || d == DISC_IX_SELL_V2
+                || d == DISC_IX_BUY_EXACT_QUOTE_IN_V2
+            {
                 if accs.len() < 9 {
                     return None;
                 }
@@ -1438,6 +1486,29 @@ pub fn collect_pool_hint(
             None
         }
         Dex::PumpFun => None,
+        Dex::RaydiumLaunchLab => {
+            if data.len() >= 8 && accs.len() >= 11 {
+                let d = &data[..8];
+                if d == DISC_LL_BUY_EXACT_IN
+                    || d == DISC_LL_BUY_EXACT_OUT
+                    || d == DISC_LL_SELL_EXACT_IN
+                    || d == DISC_LL_SELL_EXACT_OUT
+                {
+                    let pool_id = b58(all_keys.get(accs[4] as usize)?);
+                    let mint_a = all_keys.get(accs[9] as usize).map(|k| b58(k));
+                    let mint_b = all_keys.get(accs[10] as usize).map(|k| b58(k));
+                    return Some(PoolHint {
+                        dex,
+                        pool_id,
+                        vault_a: Some(accs[7] as u32),
+                        vault_b: Some(accs[8] as u32),
+                        mint_a,
+                        mint_b,
+                    });
+                }
+            }
+            None
+        }
     }
 }
 
@@ -1678,6 +1749,93 @@ pub fn decode_pumpfun_trade(raw: &[u8], ctx: &SwapCtx<'_>, is_cpi: bool) -> Opti
     })
 }
 
+pub fn decode_launchlab_trade(raw: &[u8], ctx: &SwapCtx<'_>, is_cpi: bool) -> Option<SwapRow> {
+    if raw.len() < 138 || raw[..8] != DISC_PUMPFUN_TRADE {
+        return None;
+    }
+    let p = &raw[8..];
+    let pool_id = b58(&p[0..32]);
+    // 32..40 is total_base_sell
+    let vtok_base = rd_u64(p, 40);
+    let vsol_base = rd_u64(p, 48);
+    // 56..64 real_base_before, 64..72 real_quote_before
+    let real_base_after = rd_u64(p, 72);
+    let real_quote_after = rd_u64(p, 80);
+    let amount_in = rd_u64(p, 88);
+    let amount_out = rd_u64(p, 96);
+    let protocol_fee = rd_u64(p, 104);
+    let platform_fee = rd_u64(p, 112);
+    let share_fee = rd_u64(p, 120);
+    // v1: trade_direction @ 128 (payload 130..131); v2 adds creator_fee @ 128..136, trade_direction @ 136 (payload >= 138).
+    let (creator_fee, dir_off) = if p.len() >= 138 { (rd_u64(p, 128), 136usize) } else { (0u64, 128usize) };
+    let is_buy = match p.get(dir_off).copied()? {
+        0 => true,
+        1 => false,
+        _ => return None,
+    };
+    if p.get(dir_off + 1).is_some_and(|&st| st > 2) {
+        return None;
+    }
+    let hint = ctx.find_hint(Dex::RaydiumLaunchLab, &pool_id);
+    let (base_mint, quote_mint, mint_resolved) = match hint {
+        Some(h) => (
+            h.mint_a.clone().unwrap_or_else(|| pool_id.clone()),
+            h.mint_b.clone().unwrap_or_else(|| WSOL_MINT_STR.to_string()),
+            h.mint_a.is_some(),
+        ),
+        None => (pool_id.clone(), WSOL_MINT_STR.to_string(), false),
+    };
+    let is_wsol_quote = quote_mint == WSOL_MINT_STR;
+    let (bal_dec, is_t22) = if mint_resolved { ctx.mint_info(&base_mint) } else { (None, false) };
+    let tok_dec = bal_dec.unwrap_or(6);
+    let tok_scale = 10f64.powi(tok_dec as i32);
+    let vsol_raw = vsol_base.saturating_add(real_quote_after);
+    let vtok_raw_opt = vtok_base.checked_sub(real_base_after).filter(|&v| v > 0);
+    let vsol_ui = vsol_raw as f64 / 1e9;
+    let vtok_ui_opt = vtok_raw_opt.map(|v| v as f64 / tok_scale);
+    let vsol_drained = !is_wsol_quote || vsol_ui < 1.0 || !vsol_ui.is_finite();
+    let raw_px = match (is_wsol_quote, vtok_ui_opt) {
+        (true, Some(vt)) if vt > 0.0 => Some(vsol_ui / vt),
+        _ => None,
+    };
+    let px = guard_px(raw_px, vsol_drained);
+    let total_fee = protocol_fee
+        .saturating_add(platform_fee)
+        .saturating_add(share_fee)
+        .saturating_add(creator_fee);
+    let (in_mint, out_mint, fee_in, fee_out) = if is_buy {
+        (quote_mint, base_mint, total_fee, 0)
+    } else {
+        (base_mint, quote_mint, 0, total_fee)
+    };
+    Some(SwapRow {
+        slot: ctx.slot,
+        tx_idx: ctx.tx_idx,
+        swap_idx: 0,
+        block_ts: None,
+        dex: "raydium_launchlab",
+        dex_id: Dex::RaydiumLaunchLab.id(),
+        pool_id,
+        is_cpi,
+        input_mint: in_mint,
+        output_mint: out_mint,
+        amount_in,
+        amount_out,
+        fee_in,
+        fee_out,
+        is_buy: Some(is_buy),
+        vsol: if is_wsol_quote { Some(vsol_ui) } else { None },
+        vtok: vtok_ui_opt,
+        px,
+        orientation: if is_wsol_quote { "Standard_WSOL" } else { "Non_WSOL" },
+        is_t22,
+        vsol_drained,
+        token_decimals: if mint_resolved { Some(tok_dec) } else { bal_dec },
+        has_transfer_fee_hint: false,
+        raw_event: raw.to_vec(),
+    })
+}
+
 pub fn decode_pumpswap_trade(
     raw: &[u8],
     raw_is_buy: bool,
@@ -1693,8 +1851,11 @@ pub fn decode_pumpswap_trade(
     let quote_amt_raw = rd_u64(raw, 8 + 56);
     let lp_fee = rd_u64(raw, 8 + 72);
     let proto_fee = rd_u64(raw, 8 + 88);
+    // Exact 3-leg PumpSwap fee sum: include coin_creator_fee (field #23 at payload offset 344 -> raw 352..360)
+    // when present (backward-compatible with pre-creator-fee events < 360 bytes).
+    let coin_creator_fee = if raw.len() >= 360 { rd_u64(raw, 8 + 344) } else { 0 };
     let pool_id = b58(&raw[120..152]);
-    let fee_in = lp_fee.saturating_add(proto_fee);
+    let fee_in = lp_fee.saturating_add(proto_fee).saturating_add(coin_creator_fee);
 
     // Resolve exact base & quote mints/decimals/t22 from ix hint or owner==pool_id balances
     let (mut base_side, mut quote_side) = if let Some(h) = ctx.find_hint(Dex::PumpSwap, &pool_id) {
@@ -1828,8 +1989,8 @@ pub fn decode_pumpswap_trade(
         output_mint: out_mint,
         amount_in: in_amt,
         amount_out: out_amt,
-        fee_in,
-        fee_out: 0,
+        fee_in: if raw_is_buy { fee_in } else { 0 },
+        fee_out: if raw_is_buy { 0 } else { fee_in },
         is_buy,
         vsol,
         vtok,
@@ -2603,7 +2764,7 @@ pub fn decode_system_funding(
     })
 }
 
-/// Detect pool creation / initialize instruction across all 7 DEXs.
+/// Detect pool creation / initialize instruction across all 8 DEXs.
 pub fn decode_pool_create(
     dex: Dex,
     accs: &[u8],
@@ -2618,6 +2779,18 @@ pub fn decode_pool_create(
                 (0, Some(7))
             } else if data.len() >= 8 && data[..8] == DISC_CREATE_V2 {
                 (0, Some(5))
+            } else {
+                return None;
+            }
+        }
+        Dex::RaydiumLaunchLab => {
+            if data.len() >= 8
+                && accs.len() >= 6
+                && (data[..8] == DISC_LL_INITIALIZE
+                    || data[..8] == DISC_LL_INITIALIZE_V2
+                    || data[..8] == DISC_LL_INITIALIZE_T22)
+            {
+                (5, Some(1))
             } else {
                 return None;
             }
@@ -2698,7 +2871,7 @@ pub fn parse_logs_for_swaps(
     meteora_cpi_counts: &mut HashMap<MeteoraEventKey, usize>,
     out_swaps: &mut Vec<SwapRow>,
 ) {
-    let mut prog_stack: Vec<Option<Dex>> = Vec::with_capacity(8);
+    let mut prog_stack: Vec<(&str, Option<Dex>)> = Vec::with_capacity(8);
     let mut ray_v4_idx = 0usize;
 
     for raw_line in logs {
@@ -2712,12 +2885,15 @@ pub fn parse_logs_for_swaps(
             if bytes.len() < 8 {
                 continue;
             }
-            let cur_dex = prog_stack.last().copied().flatten();
+            let cur_dex = prog_stack.last().copied().and_then(|(_, d)| d);
             let is_cpi = prog_stack.len() > 1;
             let disc: [u8; 8] = bytes[..8].try_into().unwrap();
             let decoded = match (cur_dex, disc) {
                 (Some(Dex::PumpFun), DISC_PUMPFUN_TRADE) => {
                     decode_pumpfun_trade(&bytes, ctx, is_cpi)
+                }
+                (Some(Dex::RaydiumLaunchLab), DISC_PUMPFUN_TRADE) => {
+                    decode_launchlab_trade(&bytes, ctx, is_cpi)
                 }
                 (Some(Dex::PumpSwap), DISC_PUMPSWAP_BUY) => {
                     decode_pumpswap_trade(&bytes, true, ctx, is_cpi)
@@ -2752,7 +2928,7 @@ pub fn parse_logs_for_swaps(
                 out_swaps.push(row);
             }
         } else if let Some(b64_s) = line.strip_prefix("Program log: ray_log: ") {
-            if prog_stack.last() != Some(&Some(Dex::RaydiumV4)) {
+            if prog_stack.last().map(|&(_, d)| d) != Some(Some(Dex::RaydiumV4)) {
                 continue;
             }
             let Ok(bytes) = B64.decode(b64_s.trim()) else {
@@ -2779,9 +2955,11 @@ pub fn parse_logs_for_swaps(
                 }
                 let tail = &rest[sp + 1..];
                 if tail.starts_with("invoke [") {
-                    prog_stack.push(Dex::from_prog_str(prog_id));
+                    prog_stack.push((prog_id, Dex::from_prog_str(prog_id)));
                 } else if tail.starts_with("success") || tail.starts_with("failed") {
-                    prog_stack.pop();
+                    if let Some(pos) = prog_stack.iter().rposition(|&(pid, _)| pid == prog_id) {
+                        prog_stack.truncate(pos);
+                    }
                 }
             }
         }
