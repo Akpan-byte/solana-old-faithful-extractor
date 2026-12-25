@@ -18,6 +18,7 @@ jobs:
     timeout-minutes: 360
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         epoch: ${{ fromJSON(github.event.inputs.epochs) }}
     steps:
@@ -81,8 +82,8 @@ jobs:
           trap 'rm -f "$HOME/.config/rclone/rclone.conf"' EXIT
           RCLONE_FLAGS=(
             --drive-chunk-size 128M
-            --transfers 2
-            --tpslimit 2
+            --transfers 1
+            --tpslimit 1
             --retries 15
             --retries-sleep 30s
             --low-level-retries 30
